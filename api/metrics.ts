@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import type { Database } from "../src/integrations/supabase/types";
 import { isValidAdminSession, requestIsSameOrigin } from "../lib/adminSession.js";
+import { getSupabaseAdminCredentials } from "../lib/supabaseAdminConfig.js";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -19,14 +20,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({ error: "Admin authentication required" });
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceRoleKey) {
-    console.error("Metric management requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY");
-    return res.status(500).json({ error: "Metric management is not configured" });
+  const credentials = getSupabaseAdminCredentials();
+  if (!credentials) {
+    console.error("Metric management requires a Supabase URL and server-only admin key");
+    return res.status(503).json({
+      error: "Metric management is not configured. Add SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY, plus SUPABASE_URL or VITE_SUPABASE_URL, to Vercel Production environment variables, then redeploy.",
+    });
   }
 
-  const supabase = createClient<Database>(supabaseUrl, serviceRoleKey, {
+  const supabase = createClient<Database>(credentials.url, credentials.key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const body = req.body && typeof req.body === "object" ? req.body : {};

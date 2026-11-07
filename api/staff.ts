@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import type { Database } from "../src/integrations/supabase/types";
 import { isValidAdminSession, requestIsSameOrigin } from "../lib/adminSession.js";
+import { getSupabaseAdminCredentials } from "../lib/supabaseAdminConfig.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "DELETE") {
@@ -22,14 +23,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: "A valid staff ID is required" });
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceRoleKey) {
-    console.error("Staff deletion requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY");
-    return res.status(500).json({ error: "Staff deletion is not configured" });
+  const credentials = getSupabaseAdminCredentials();
+  if (!credentials) {
+    console.error("Staff deletion requires a Supabase URL and server-only admin key");
+    return res.status(503).json({
+      error: "Staff deletion is not configured. In Vercel Project Settings > Environment Variables, set SUPABASE_SERVICE_ROLE_KEY (legacy service_role key) or SUPABASE_SECRET_KEY (new secret key), and ensure SUPABASE_URL or VITE_SUPABASE_URL is set for Production. Then redeploy. Never use a publishable/anon key for deletion.",
+    });
   }
 
-  const supabase = createClient<Database>(supabaseUrl, serviceRoleKey, {
+  const supabase = createClient<Database>(credentials.url, credentials.key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await supabase
