@@ -36,9 +36,14 @@ function sign(payload: string, secret: string): string {
   return createHmac("sha256", secret).update(payload).digest("hex");
 }
 
-export function isValidAdminSession(req: VercelRequest): boolean {
-  const secret = getAdminSessionSecret();
-  const token = getCookie(req);
+export function createAdminSessionToken(secret: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({ expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000 }),
+  ).toString("base64");
+  return `${payload}.${sign(payload, secret)}`;
+}
+
+function isValidSessionToken(token: string | undefined, secret: string): boolean {
   if (!secret || !token) return false;
 
   const separator = token.lastIndexOf(".");
@@ -55,11 +60,23 @@ export function isValidAdminSession(req: VercelRequest): boolean {
   }
 }
 
+export function isValidAdminSession(req: VercelRequest): boolean {
+  const secret = getAdminSessionSecret();
+  if (!secret) return false;
+
+  const authorization = req.headers.authorization;
+  const bearerToken = authorization?.startsWith("Bearer ")
+    ? authorization.slice("Bearer ".length)
+    : undefined;
+
+  return (
+    isValidSessionToken(bearerToken, secret) ||
+    isValidSessionToken(getCookie(req), secret)
+  );
+}
+
 export function createAdminSessionCookie(secret: string, secure: boolean): string {
-  const payload = Buffer.from(
-    JSON.stringify({ expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000 }),
-  ).toString("base64");
-  const token = `${payload}.${sign(payload, secret)}`;
+  const token = createAdminSessionToken(secret);
   return `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SECONDS}${secure ? "; Secure" : ""}`;
 }
 

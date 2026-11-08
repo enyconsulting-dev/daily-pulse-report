@@ -38,9 +38,14 @@ import { toast } from "sonner";
 import { Plus, UserX, UserCheck, Edit2, Save, X, Loader2, Trash2 } from "lucide-react";
 import AppLayout from "@/components/AppLayout";
 import ManageDepartmentMetrics from "@/components/ManageDepartmentMetrics";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
 
 export default function ManageStaff() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { requireLogin, getAuthHeaders } = useAdminAuth();
   const { data: departments } = useDepartments();
   const { data: allStaff } = useAllStaffMembers();
   const { data: hrEmployees, isLoading: loadingHR } = useHREmployees();
@@ -160,9 +165,17 @@ export default function ManageStaff() {
     try {
       const response = await fetch(`/api/staff?id=${encodeURIComponent(staffToDelete.id)}`, {
         method: "DELETE",
+        credentials: "include",
+        headers: getAuthHeaders(),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Unable to delete staff member");
+      const result = await response.json().catch(() => null);
+      if (response.status === 401) {
+        requireLogin();
+        setStaffToDelete(null);
+        navigate("/admin/login", { state: { from: location }, replace: true });
+        throw new Error("Your admin session expired. Sign in again to delete this staff member.");
+      }
+      if (!response.ok) throw new Error(result?.error || "Unable to delete staff member");
 
       toast.success(`${staffToDelete.name} and their related records were permanently deleted.`);
       await Promise.all([

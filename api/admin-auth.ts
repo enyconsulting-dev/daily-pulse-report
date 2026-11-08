@@ -3,6 +3,7 @@ import {
   adminPasswordMatches,
   clearAdminSessionCookie,
   createAdminSessionCookie,
+  createAdminSessionToken,
   getAdminPassword,
   getAdminSessionSecret,
   isSecureRequest,
@@ -33,7 +34,10 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(401).json({ error: "Incorrect admin password" });
       }
       res.setHeader("Set-Cookie", createAdminSessionCookie(secret, isSecureRequest(req)));
-      return res.status(200).json({ authenticated: true });
+      return res.status(200).json({
+        authenticated: true,
+        sessionToken: createAdminSessionToken(secret),
+      });
     }
 
     if (req.method === "DELETE") {

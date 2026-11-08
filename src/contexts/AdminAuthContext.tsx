@@ -6,11 +6,15 @@ interface AdminAuthContextType {
   authError: string | null;
   login: (password: string) => Promise<boolean>;
   logout: () => Promise<void>;
+  requireLogin: () => void;
+  getAuthHeaders: () => Record<string, string>;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextType | null>(null);
 
-async function readAuthResponse(response: Response): Promise<{ authenticated: boolean }> {
+async function readAuthResponse(
+  response: Response,
+): Promise<{ authenticated: boolean; sessionToken?: string }> {
   if (!response.headers.get("content-type")?.includes("application/json")) {
     throw new Error(
       `The admin authentication API returned a non-JSON response (HTTP ${response.status}). Verify that the Vercel function at /api/admin-auth is deployed.`,
@@ -27,11 +31,12 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
 
-    fetch("/api/admin-auth")
+    fetch("/api/admin-auth", { credentials: "include" })
       .then(async (response) => {
         if (!response.ok) {
           throw new Error(`Admin session check failed (HTTP ${response.status})`);
@@ -64,6 +69,7 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     try {
       const response = await fetch("/api/admin-auth", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
@@ -80,7 +86,10 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
       }
 
       const result = await readAuthResponse(response);
-      if (!result.authenticated) throw new Error("Admin authentication was not confirmed.");
+      if (!result.authenticated || typeof result.sessionToken !== "string") {
+        throw new Error("Admin authentication was not confirmed by the server.");
+      }
+      setSessionToken(result.sessionToken);
       setIsAuthenticated(true);
       return true;
     } catch (error: unknown) {
@@ -91,14 +100,29 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    const response = await fetch("/api/admin-auth", { method: "DELETE" });
+    const response = await fetch("/api/admin-auth", {
+      method: "DELETE",
+      credentials: "include",
+    });
     if (!response.ok) throw new Error("Unable to log out. Please try again.");
     await readAuthResponse(response);
+    setSessionToken(null);
     setIsAuthenticated(false);
   };
 
+  const requireLogin = () => {
+    setSessionToken(null);
+    setIsAuthenticated(false);
+    setAuthError("Your admin session has expired. Please sign in again.");
+  };
+
+  const getAuthHeaders = () =>
+    sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {};
+
   return (
-    <AdminAuthContext.Provider value={{ isAuthenticated, isLoading, authError, login, logout }}>
+    <AdminAuthContext.Provider
+      value={{ isAuthenticated, isLoading, authError, login, logout, requireLogin, getAuthHeaders }}
+    >
       {children}
     </AdminAuthContext.Provider>
   );

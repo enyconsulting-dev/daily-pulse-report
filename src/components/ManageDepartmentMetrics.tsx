@@ -24,9 +24,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { Loader2, Plus, Save, Trash2, X } from "lucide-react";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
 
 export default function ManageDepartmentMetrics() {
   const queryClient = useQueryClient();
+  const { getAuthHeaders } = useAdminAuth();
   const { data: departments } = useDepartments();
   const [departmentId, setDepartmentId] = useState("");
   const { data: metrics, isLoading } = useDepartmentMetrics(departmentId);
@@ -41,7 +43,8 @@ export default function ManageDepartmentMetrics() {
   const saveMetric = async (payload: Record<string, unknown>, method: "POST" | "PATCH" | "DELETE") => {
     const response = await fetch("/api/metrics", {
       method,
-      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
       body: JSON.stringify(payload),
     });
     const result = await response.json();
