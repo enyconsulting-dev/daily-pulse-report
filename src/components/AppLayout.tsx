@@ -3,6 +3,7 @@ import { ClipboardList, BarChart3, Users, Menu, X, LogOut } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { useAdminAuth } from "@/contexts/AdminAuthContext";
+import { useDashboardAuth } from "@/contexts/DashboardAuthContext";
 import { ModeToggle } from "./ThemeToggle";
 import { toast } from "sonner";
 const navItems = [
@@ -16,6 +17,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { isAuthenticated, logout } = useAdminAuth();
+  const { isAuthenticated: isDashboardAuthenticated, logout: logoutDashboard } = useDashboardAuth();
 
   const handleLogout = async () => {
     try {
@@ -23,6 +25,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       navigate("/");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to log out");
+    }
+  };
+
+  const handleDashboardLogout = async () => {
+    try {
+      await logoutDashboard();
+      navigate("/");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to log out of the dashboard");
     }
   };
 
@@ -69,6 +80,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 Logout
               </button>
             )}
+            {isDashboardAuthenticated && (
+              <button
+                onClick={handleDashboardLogout}
+                className="hidden items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground md:flex"
+              >
+                <LogOut className="h-4 w-4" />
+                Dashboard Logout
+              </button>
+            )}
             {/* Mobile toggle */}
             <button
               className="rounded-lg p-2 text-muted-foreground hover:bg-secondary md:hidden"
@@ -105,6 +125,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               >
                 <LogOut className="h-4 w-4" />
                 Logout
+              </button>
+            )}
+            {isDashboardAuthenticated && (
+              <button
+                onClick={() => { setMobileOpen(false); void handleDashboardLogout(); }}
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary"
+              >
+                <LogOut className="h-4 w-4" />
+                Dashboard Logout
               </button>
             )}
           </nav>
