@@ -442,7 +442,6 @@ export default function ReportForm() {
                   }
                 }}
                 disabled={(date) => date > new Date()}
-                fromMonth={new Date()}
                 toDate={new Date()}
                 initialFocus
               />
