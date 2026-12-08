@@ -1,0 +1,83 @@
+export type ReportSummaryRequest = {
+  reportType: "individual" | "department";
+  departmentId: string;
+  staffId?: string;
+  from: string;
+  to: string;
+};
+
+export type ReportSummaryValidation =
+  | { success: true; data: ReportSummaryRequest }
+  | { success: false; error: string };
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const maxRangeDays = 366;
+const millisecondsPerDay = 24 * 60 * 60 * 1000;
+
+function isValidDate(value: string): boolean {
+  if (!datePattern.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+export function validateReportSummaryRequest(body: unknown): ReportSummaryValidation {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { success: false, error: "A report summary request is required" };
+  }
+
+  const request = body as Record<string, unknown>;
+  if (request.reportType !== "individual" && request.reportType !== "department") {
+    return { success: false, error: "Choose an individual or department summary" };
+  }
+  if (typeof request.departmentId !== "string" || !uuidPattern.test(request.departmentId)) {
+    return { success: false, error: "A valid department is required" };
+  }
+  if (typeof request.from !== "string" || !isValidDate(request.from)) {
+    return { success: false, error: "A valid start date is required" };
+  }
+  if (typeof request.to !== "string" || !isValidDate(request.to)) {
+    return { success: false, error: "A valid end date is required" };
+  }
+
+  const fromTime = Date.parse(`${request.from}T00:00:00.000Z`);
+  const toTime = Date.parse(`${request.to}T00:00:00.000Z`);
+  const rangeDays = (toTime - fromTime) / millisecondsPerDay + 1;
+  if (rangeDays < 1) {
+    return { success: false, error: "The end date must be on or after the start date" };
+  }
+  if (rangeDays > maxRangeDays) {
+    return { success: false, error: "Choose a date range of 366 days or less" };
+  }
+
+  if (request.reportType === "individual") {
+    if (typeof request.staffId !== "string" || !uuidPattern.test(request.staffId)) {
+      return { success: false, error: "A valid staff member is required for an individual summary" };
+    }
+    return {
+      success: true,
+      data: {
+        reportType: "individual",
+        departmentId: request.departmentId,
+        staffId: request.staffId,
+        from: request.from,
+        to: request.to,
+      },
+    };
+  }
+
+  if (request.staffId !== undefined) {
+    return { success: false, error: "Department summaries must include all staff in the department" };
+  }
+
+  return {
+    success: true,
+    data: {
+      reportType: "department",
+      departmentId: request.departmentId,
+      from: request.from,
+      to: request.to,
+    },
+  };
+}

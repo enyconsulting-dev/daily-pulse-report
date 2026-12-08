@@ -10,9 +10,13 @@ Configure these variables in Vercel. Keep the admin and service-role values serv
 - `ADMIN_SESSION_SECRET`: recommended randomly generated secret used to sign the HttpOnly admin session cookie. If unset, the session secret is derived from the configured admin password.
 - `SUPABASE_SERVICE_ROLE_KEY` or `SUPABASE_SECRET_KEY`: Supabase server-only admin key used only by the protected staff deletion and metric-management APIs. The new Supabase secret key name is supported too.
 - `SUPABASE_URL`: Supabase project URL for those APIs. If omitted, they use `VITE_SUPABASE_URL`.
+- `ANTHROPIC_API_KEY`: server-only Claude API key used by the dashboard report-summary endpoint. Never prefix it with `VITE_`.
+- `ANTHROPIC_MODEL`: optional server-only Claude model ID; defaults to `claude-sonnet-5-5`.
 
 The service-role key bypasses row-level security and must never be exposed to browser code.
 Admin login, staff deletion, and metric management use Vercel serverless functions; use `vercel dev` locally so those endpoints are available.
+
+The dashboard's AI Report Summary supports individual and department summaries for the selected reporting period. It requires a valid dashboard or admin session, `ANTHROPIC_API_KEY`, and a server-only Supabase admin key. Only the selected reports and their metric values are sent to Claude; staff profile details such as email, employee code, and password hashes are not included. Individual note fields longer than 1,000 characters are shortened, and the summary is instructed to disclose that truncation. AI summaries are drafts for human review and editing; email delivery and scheduled automation are not enabled.
 
 ## Project info
 

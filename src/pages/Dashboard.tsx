@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useDepartments, useAllStaffMembers } from "@/hooks/useStaffAndMetrics";
-import { format, subDays, subMonths, subYears, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from "date-fns";
+import { format, subDays, subMonths, subYears, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfQuarter, endOfQuarter } from "date-fns";
 import {
   Select,
   SelectContent,
@@ -29,6 +29,7 @@ import {
 import { CalendarIcon, Download, FileSpreadsheet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import AppLayout from "@/components/AppLayout";
+import AIReportSummary from "@/components/AIReportSummary";
 import {
   BarChart,
   Bar,
@@ -45,7 +46,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-type DatePreset = "today" | "week" | "lastweek" | "month" | "lastmonth" | "2months" | "year" | "custom";
+type DatePreset = "today" | "week" | "lastweek" | "month" | "lastmonth" | "quarter" | "lastquarter" | "2months" | "year" | "custom";
 
 const COLORS = [
   "#3b82f6", // blue
@@ -78,7 +79,13 @@ function getDateRange(preset: DatePreset, customFrom: Date, customTo: Date) {
     case "lastmonth": {
       const lastMonthDay = subDays(startOfMonth(today), 1);
       return { from: startOfMonth(lastMonthDay), to: endOfMonth(lastMonthDay) };
-    } 
+    }
+    case "quarter":
+      return { from: startOfQuarter(today), to: today };
+    case "lastquarter": {
+      const lastQuarterDay = subDays(startOfQuarter(today), 1);
+      return { from: startOfQuarter(lastQuarterDay), to: endOfQuarter(lastQuarterDay) };
+    }
     case "2months":
       return { from: subMonths(today, 2), to: today };
     case "year":
@@ -307,6 +314,8 @@ export default function Dashboard() {
     lastweek: "Last Week",
     month: "This Month",
     lastmonth: "Last Month",
+    quarter: "This Quarter",
+    lastquarter: "Last Quarter",
     "2months": "Last 2 Months",
     year: "Last Year",
     custom: "Custom Range",
@@ -437,6 +446,13 @@ export default function Dashboard() {
             </div>
           </CardContent>
         </Card>
+
+        <AIReportSummary
+          departments={departments ?? []}
+          staff={allStaff ?? []}
+          fromDate={fromStr}
+          toDate={toStr}
+        />
 
         {/* Summary */}
         {reports && reports.length > 0 && (
