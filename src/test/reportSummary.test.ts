@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateReportSummaryRequest } from "../../lib/reportSummary";
+import { getReportVoiceInstruction, validateReportSummaryRequest } from "../../lib/reportSummary";
 
 const departmentId = "d1000000-0000-0000-0000-000000000001";
 const staffId = "d1000000-0000-0000-0000-000000000002";
@@ -19,6 +19,23 @@ describe("validateReportSummaryRequest", () => {
         from: "2026-03-01",
         to: "2026-03-31",
       },
+    });
+
+    describe("getReportVoiceInstruction", () => {
+      it("requires first-person voice for individual summaries", () => {
+        const instruction = getReportVoiceInstruction("individual");
+
+        expect(instruction).toContain("first person");
+        expect(instruction).toContain("I, me, and my");
+        expect(instruction).toContain("Do not narrate the person's work in third person");
+      });
+
+      it("keeps department summaries in an organizational voice", () => {
+        const instruction = getReportVoiceInstruction("department");
+
+        expect(instruction).toContain("neutral organizational voice");
+        expect(instruction).toContain("Do not write as an individual staff member");
+      });
     });
   });
 

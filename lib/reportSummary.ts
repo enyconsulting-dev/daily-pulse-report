@@ -10,6 +10,13 @@ export type ReportSummaryValidation =
   | { success: true; data: ReportSummaryRequest }
   | { success: false; error: string };
 
+export function getReportVoiceInstruction(reportType: ReportSummaryRequest["reportType"]): string {
+  if (reportType === "individual") {
+    return "For an individual summary, write the report in first person as the selected staff member, using I, me, and my. Do not narrate the person's work in third person or refer to them by name in the narrative. Keep the scope and date-range heading factual, and do not invent personal opinions or feelings.";
+  }
+  return "For a department summary, use a neutral organizational voice and refer to the department or team. Do not write as an individual staff member.";
+}
+
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
