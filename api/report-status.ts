@@ -3,7 +3,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import type { Database } from "../src/integrations/supabase/types";
 import { requestIsSameOrigin } from "../lib/adminSession.js";
 import { getSupabaseAdminCredentials } from "../lib/supabaseAdminConfig.js";
-import { verifyStaffPassword } from "../lib/staffPassword.js";
+import { getStaffGlobalPassword, verifyStaffPassword } from "../lib/staffPassword.js";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,6 +33,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   ) {
     return res.status(400).json({ error: "Valid staff credentials and report date are required" });
   }
+  const globalPassword = getStaffGlobalPassword();
+  if (globalPassword.error) return res.status(503).json({ error: globalPassword.error });
 
   const ip = req.headers["x-forwarded-for"]?.toString().split(",").pop()?.trim() || "unknown";
   const now = Date.now();
@@ -64,11 +66,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.error("Report status staff lookup failed:", staffError.message);
     return res.status(500).json({ error: "Unable to load report status" });
   }
-  if (!staff?.is_active || !staff.password_hash) return res.status(401).json({ error: "Staff credentials could not be verified" });
+  if (!staff?.is_active || (!staff.password_hash && !globalPassword.password)) return res.status(401).json({ error: "Staff credentials could not be verified" });
 
   let verification: Awaited<ReturnType<typeof verifyStaffPassword>>;
   try {
-    verification = await verifyStaffPassword(body.password, staff.password_hash);
+    verification = await verifyStaffPassword(body.password, staff.password_hash, globalPassword.password);
   } catch (error) {
     console.error("Report status password verification failed:", error instanceof Error ? error.message : "Unknown error");
     return res.status(500).json({ error: "Unable to verify staff password" });

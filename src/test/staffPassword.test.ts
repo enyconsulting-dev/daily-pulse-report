@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { hashStaffPassword, verifyStaffPassword } from "../../lib/staffPassword";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getStaffGlobalPassword, hashStaffPassword, verifyStaffPassword } from "../../lib/staffPassword";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("staff password storage", () => {
   it("verifies a scrypt hash without accepting a different password", async () => {
@@ -27,5 +31,36 @@ describe("staff password storage", () => {
       .resolves.toEqual({ valid: false });
     await expect(verifyStaffPassword("password", "unsupported"))
       .resolves.toEqual({ valid: false });
+  });
+
+  it("accepts a configured global password without a staff hash", async () => {
+    const globalPassword = "T3st6!";
+    vi.stubEnv("STAFF_GLOBAL_PASSWORD", globalPassword);
+    vi.stubEnv("VERCEL_ENV", "preview");
+    const config = getStaffGlobalPassword();
+
+    expect(config.error).toBeUndefined();
+    await expect(verifyStaffPassword(globalPassword, null, config.password))
+      .resolves.toEqual({ valid: true });
+    await expect(verifyStaffPassword("not-the-global-password", null, config.password))
+      .resolves.toEqual({ valid: false });
+  });
+
+  it("rejects a global password longer than 6 characters", () => {
+    vi.stubEnv("STAFF_GLOBAL_PASSWORD", "too-long");
+    vi.stubEnv("VERCEL_ENV", "preview");
+
+    expect(getStaffGlobalPassword()).toMatchObject({
+      error: "STAFF_GLOBAL_PASSWORD must be at most 6 characters for testing",
+    });
+  });
+
+  it("rejects the global password in Vercel Production", () => {
+    vi.stubEnv("STAFF_GLOBAL_PASSWORD", "T3st6!");
+    vi.stubEnv("VERCEL_ENV", "production");
+
+    expect(getStaffGlobalPassword()).toMatchObject({
+      error: "STAFF_GLOBAL_PASSWORD is only permitted in non-production deployments",
+    });
   });
 });

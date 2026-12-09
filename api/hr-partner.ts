@@ -3,7 +3,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import type { Database } from "../src/integrations/supabase/types";
 import { isValidAdminSession, requestIsSameOrigin } from "../lib/adminSession.js";
 import { getSupabaseAdminCredentials } from "../lib/supabaseAdminConfig.js";
-import { verifyStaffPassword } from "../lib/staffPassword.js";
+import { getStaffGlobalPassword, verifyStaffPassword } from "../lib/staffPassword.js";
 
 type TimesheetEntry = { start_time: string; end_time: string; notes?: string };
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -79,6 +79,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (path === "/api/hr-partner/timeclock" && req.method === "POST") {
     if (!requestIsSameOrigin(req)) return res.status(403).json({ error: "Request origin is not allowed" });
     if (!isValidTimesheet(req.body)) return res.status(400).json({ error: "Timesheet data is invalid or incomplete" });
+    const globalPassword = getStaffGlobalPassword();
+    if (globalPassword.error) return res.status(503).json({ error: globalPassword.error });
 
     const ip = req.headers["x-forwarded-for"]?.toString().split(",").pop()?.trim() || "unknown";
     const now = Date.now();
@@ -110,13 +112,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       console.error("Timesheet staff lookup failed:", staffError.message);
       return res.status(500).json({ error: "Unable to validate timesheet submission" });
     }
-    if (!staff?.is_active || !staff.password_hash) return res.status(401).json({ error: "Staff credentials could not be verified" });
+    if (!staff?.is_active || (!staff.password_hash && !globalPassword.password)) return res.status(401).json({ error: "Staff credentials could not be verified" });
     if (!staff.employee_code) return res.status(409).json({ error: "No HR Partner employee code is configured for this staff member" });
     const employeeCode = staff.employee_code;
 
     let verification: Awaited<ReturnType<typeof verifyStaffPassword>>;
     try {
-      verification = await verifyStaffPassword(req.body.password, staff.password_hash);
+      verification = await verifyStaffPassword(req.body.password, staff.password_hash, globalPassword.password);
     } catch (error) {
       console.error("Timesheet password verification failed:", error instanceof Error ? error.message : "Unknown error");
       return res.status(500).json({ error: "Unable to verify staff password" });

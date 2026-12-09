@@ -7,6 +7,7 @@ Configure these variables in Vercel. Keep every secret server-only; do not prefi
 - `ADMIN_PASSWORD`: server-only password for admin login. Remove the old `VITE_ADMIN_PASSWORD` variable; it is no longer accepted.
 - `DASHBOARD_PASSWORD`: separate server-only password for `/dashboard`, configured in the Vercel Production environment.
 - `ADMIN_SESSION_SECRET`: recommended randomly generated secret used to sign the HttpOnly admin session cookie. If unset, the session secret is derived from the configured admin password.
+- `STAFF_GLOBAL_PASSWORD`: optional testing-only, server-only fallback accepted for staff report and timesheet submission. It is limited to 6 characters and is rejected on Vercel Production deployments. Set it only in Vercel Preview or local development, use a separate test database, and remove it once testing is complete.
 - `SUPABASE_SERVICE_ROLE_KEY` or `SUPABASE_SECRET_KEY`: Supabase server-only admin key for protected staff, report, dashboard, and AI APIs.
 - `SUPABASE_URL`: Supabase project URL for server APIs. If omitted, they use `VITE_SUPABASE_URL`.
 - `ANTHROPIC_API_KEY`: server-only Claude API key used by the dashboard report-summary endpoint. Never prefix it with `VITE_`.
@@ -14,7 +15,7 @@ Configure these variables in Vercel. Keep every secret server-only; do not prefi
 - `HR_PARTNER_API_KEY`: server-only HR Partner API key.
 - `GOOGLE_CHAT_WEBHOOK_URL`: optional server-only Google Chat webhook used for report notifications.
 
-The Supabase admin key bypasses row-level security and must never be exposed to browser code. Staff passwords are verified on the server and stored using scrypt; existing SHA-256 hashes are upgraded on successful authentication. Dashboard report reads, staff directory lookups, report status, report writes, HR Partner operations, and admin mutations use server-side APIs. Apply the migration in `supabase/migrations/20261209060000_lock_down_staff_and_report_writes.sql` to remove public staff, report, and timesheet access policies.
+The Supabase admin key bypasses row-level security and must never be exposed to browser code. Individual staff passwords are verified on the server and stored using scrypt; existing SHA-256 hashes are upgraded on successful authentication. The optional `STAFF_GLOBAL_PASSWORD` is a weak testing-only fallback, is not stored in the database, and is blocked on Vercel Production. Anyone who knows it can submit reports or timesheets as any selected active staff member, so use it only with an isolated test database and remove it after testing. Dashboard report reads, staff directory lookups, report status, report writes, HR Partner operations, and admin mutations use server-side APIs. Apply the migration in `supabase/migrations/20261209060000_lock_down_staff_and_report_writes.sql` to remove public staff, report, and timesheet access policies.
 
 The admin/dashboard login, staff-password verification, and AI-summary limits are in-memory and best-effort per serverless instance. Configure Vercel Firewall or a shared rate-limit service for durable, distributed abuse protection.
 

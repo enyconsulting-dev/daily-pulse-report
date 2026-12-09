@@ -3,7 +3,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import type { Database } from "../src/integrations/supabase/types";
 import { requestIsSameOrigin } from "../lib/adminSession.js";
 import { getSupabaseAdminCredentials } from "../lib/supabaseAdminConfig.js";
-import { verifyStaffPassword } from "../lib/staffPassword.js";
+import { getStaffGlobalPassword, verifyStaffPassword } from "../lib/staffPassword.js";
 
 const attemptWindowMs = 15 * 60 * 1000;
 const maxAttempts = 10;
@@ -58,6 +58,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   ) {
     return res.status(400).json({ error: "A valid staff member and password are required" });
   }
+  const globalPassword = getStaffGlobalPassword();
+  if (globalPassword.error) return res.status(503).json({ error: globalPassword.error });
 
   const credentials = getSupabaseAdminCredentials();
   if (!credentials) return res.status(503).json({ error: "Staff password verification is not configured" });
@@ -76,13 +78,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(500).json({ error: "Unable to verify staff password" });
   }
   if (!staff?.is_active) return res.status(401).json({ error: "Staff member is unavailable" });
-  if (!staff.password_hash) {
+  if (!staff.password_hash && !globalPassword.password) {
     return res.status(409).json({ error: "A reporting password has not been configured. Please contact an administrator." });
   }
 
   let verification: Awaited<ReturnType<typeof verifyStaffPassword>>;
   try {
-    verification = await verifyStaffPassword(body.password, staff.password_hash);
+    verification = await verifyStaffPassword(body.password, staff.password_hash, globalPassword.password);
   } catch (verificationError) {
     console.error("Staff password verification failed:", verificationError instanceof Error ? verificationError.message : "Unknown error");
     return res.status(500).json({ error: "Unable to verify staff password" });

@@ -3,7 +3,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import type { Database } from "../src/integrations/supabase/types";
 import { requestIsSameOrigin } from "../lib/adminSession.js";
 import { getSupabaseAdminCredentials } from "../lib/supabaseAdminConfig.js";
-import { verifyStaffPassword } from "../lib/staffPassword.js";
+import { getStaffGlobalPassword, verifyStaffPassword } from "../lib/staffPassword.js";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -57,6 +57,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   if (!requestIsSameOrigin(req)) return res.status(403).json({ error: "Request origin is not allowed" });
   if (!isReportRequest(req.body)) return res.status(400).json({ error: "Report data is invalid or incomplete" });
+  const globalPassword = getStaffGlobalPassword();
+  if (globalPassword.error) return res.status(503).json({ error: globalPassword.error });
 
   const ip = req.headers["x-forwarded-for"]?.toString().split(",").pop()?.trim() || "unknown";
   const now = Date.now();
@@ -93,7 +95,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(500).json({ error: "Unable to validate report submission" });
   }
   if (!staff?.is_active || !assignment) return res.status(403).json({ error: "This staff member is not assigned to the selected department" });
-  if (!staff.password_hash) return res.status(409).json({ error: "A reporting password has not been configured. Please contact an administrator." });
+  if (!staff.password_hash && !globalPassword.password) return res.status(409).json({ error: "A reporting password has not been configured. Please contact an administrator." });
   if (!metrics || metrics.length !== request.entries.length || new Set(request.entries.map((entry) => entry.metric_id)).size !== request.entries.length) {
     return res.status(400).json({ error: "One or more submitted metrics are invalid for this department" });
   }
@@ -107,7 +109,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   let verification: Awaited<ReturnType<typeof verifyStaffPassword>>;
   try {
-    verification = await verifyStaffPassword(request.password, staff.password_hash);
+    verification = await verifyStaffPassword(request.password, staff.password_hash, globalPassword.password);
   } catch (error) {
     console.error("Report password verification failed:", error instanceof Error ? error.message : "Unknown error");
     return res.status(500).json({ error: "Unable to verify staff password" });
