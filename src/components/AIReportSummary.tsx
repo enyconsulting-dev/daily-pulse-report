@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
-import { Copy, Sparkles } from "lucide-react";
+import { Copy, Eye, Pencil, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { getReportPeriodRange, type ReportPeriod } from "../../lib/reportPeriod";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import MarkdownSummary from "@/components/MarkdownSummary";
 
 type DepartmentOption = { id: string; name: string };
 type StaffOption = {
@@ -33,7 +34,9 @@ export default function AIReportSummary({
   const [summary, setSummary] = useState("");
   const [reportCount, setReportCount] = useState<number | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const summaryPreviewRef = useRef<HTMLElement>(null);
 
   const availableStaff = useMemo(
     () => staff
@@ -61,6 +64,7 @@ export default function AIReportSummary({
   const clearSummary = () => {
     setSummary("");
     setReportCount(null);
+    setIsEditing(false);
     setErrorMessage(null);
   };
 
@@ -104,6 +108,7 @@ export default function AIReportSummary({
 
       setSummary(responseData.summary);
       setReportCount(responseData.reportCount);
+      setIsEditing(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to generate the report summary";
       setErrorMessage(message);
@@ -115,10 +120,33 @@ export default function AIReportSummary({
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(summary);
-      toast.success("Summary copied");
-    } catch {
-      const message = "Unable to copy the summary. Check clipboard permissions and try again.";
+      const preview = summaryPreviewRef.current;
+      if (!preview) throw new Error("Preview the summary before copying it.");
+
+      const plainText = preview.innerText || summary;
+      const clipboard = navigator.clipboard;
+      if (clipboard?.write && typeof ClipboardItem !== "undefined") {
+        try {
+          await clipboard.write([
+            new ClipboardItem({
+              "text/html": new Blob([preview.innerHTML], { type: "text/html" }),
+              "text/plain": new Blob([plainText], { type: "text/plain" }),
+            }),
+          ]);
+          toast.success("Formatted summary copied");
+          return;
+        } catch {
+          if (!clipboard.writeText) throw new Error("Clipboard access is unavailable.");
+        }
+      }
+
+      if (!clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
+      await clipboard.writeText(plainText);
+      toast.info("Copied as plain text; rich formatting is not supported by this browser.");
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : "Unable to copy the summary. Check clipboard permissions and try again.";
       setErrorMessage(message);
       toast.error(message);
     }
@@ -255,17 +283,39 @@ export default function AIReportSummary({
                   Based on {reportCount} submitted {reportCount === 1 ? "report" : "reports"}. Review or edit before sharing.
                 </p>
               </div>
-              <Button variant="outline" size="sm" onClick={handleCopy}>
-                <Copy className="mr-2 h-4 w-4" aria-hidden="true" />
-                Copy summary
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsEditing((editing) => !editing)}
+                >
+                  {isEditing ? (
+                    <><Eye className="mr-2 h-4 w-4" aria-hidden="true" />Preview summary</>
+                  ) : (
+                    <><Pencil className="mr-2 h-4 w-4" aria-hidden="true" />Edit summary</>
+                  )}
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleCopy} disabled={isEditing}>
+                  <Copy className="mr-2 h-4 w-4" aria-hidden="true" />
+                  Copy formatted summary
+                </Button>
+              </div>
             </div>
-            <Textarea
-              aria-label="Editable AI report summary"
-              className="min-h-64 resize-y bg-background leading-relaxed"
-              value={summary}
-              onChange={(event) => setSummary(event.target.value)}
-            />
+            {isEditing ? (
+              <div className="space-y-2">
+                <Textarea
+                  aria-label="Editable AI report summary"
+                  className="min-h-64 resize-y bg-background font-mono text-sm leading-relaxed"
+                  value={summary}
+                  onChange={(event) => setSummary(event.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Markdown formatting is supported. Preview the summary before copying.
+                </p>
+              </div>
+            ) : (
+              <MarkdownSummary content={summary} previewRef={summaryPreviewRef} />
+            )}
             <p className="text-xs text-muted-foreground">
               Claude uses only the selected reports and metric values. Passwords, email addresses, and staff profile details are not sent. Individual note fields longer than 1,000 characters are shortened.
             </p>
