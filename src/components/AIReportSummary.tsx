@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { format } from "date-fns";
 import { Copy, Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { getReportPeriodRange, type ReportPeriod } from "../../lib/reportPeriod";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -19,17 +20,14 @@ type SummaryType = "individual" | "department";
 interface AIReportSummaryProps {
   departments: DepartmentOption[];
   staff: StaffOption[];
-  fromDate: string;
-  toDate: string;
 }
 
 export default function AIReportSummary({
   departments,
   staff,
-  fromDate,
-  toDate,
 }: AIReportSummaryProps) {
   const [summaryType, setSummaryType] = useState<SummaryType>("department");
+  const [reportPeriod, setReportPeriod] = useState<ReportPeriod>("this-week");
   const [departmentId, setDepartmentId] = useState("all");
   const [staffId, setStaffId] = useState("all");
   const [summary, setSummary] = useState("");
@@ -46,6 +44,19 @@ export default function AIReportSummary({
   const canGenerate = departmentId !== "all" &&
     (summaryType === "department" || staffId !== "all") &&
     !isGenerating;
+  const { from, to } = getReportPeriodRange(reportPeriod);
+  const fromDate = format(from, "yyyy-MM-dd");
+  const toDate = format(to, "yyyy-MM-dd");
+  const formattedFrom = format(from, "PPP");
+  const formattedTo = format(to, "PPP");
+  const periodLabels: Record<ReportPeriod, string> = {
+    "this-week": "This week",
+    "last-week": "Last week",
+    "this-month": "This month",
+    "last-month": "Last month",
+    "this-quarter": "This quarter",
+    "last-quarter": "Last quarter",
+  };
 
   const clearSummary = () => {
     setSummary("");
@@ -113,9 +124,6 @@ export default function AIReportSummary({
     }
   };
 
-  const formattedFrom = format(new Date(`${fromDate}T00:00:00`), "PPP");
-  const formattedTo = format(new Date(`${toDate}T00:00:00`), "PPP");
-
   return (
     <Card className="mb-6 overflow-hidden border-primary/20">
       <CardHeader className="bg-primary/[0.03]">
@@ -126,13 +134,13 @@ export default function AIReportSummary({
           <div>
             <CardTitle className="text-lg">AI Report Summary</CardTitle>
             <CardDescription className="mt-1">
-              Generate a Claude summary grounded only in ENY Consulting reports for your selected scope and period.
+              Choose a weekly, monthly, or quarterly period independently of the dashboard filters, then generate a Claude summary from ENY Consulting reports.
             </CardDescription>
           </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-5 pt-5">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div className="space-y-1.5">
             <Label htmlFor="summary-type">Summary type</Label>
             <Select
@@ -197,14 +205,28 @@ export default function AIReportSummary({
                 </SelectContent>
               </Select>
             </div>
-          ) : (
-            <div className="space-y-1.5">
-              <p className="text-sm font-medium leading-none">Report period</p>
-              <div className="flex h-10 items-center rounded-md border bg-muted/30 px-3 text-sm text-muted-foreground">
-                {formattedFrom === formattedTo ? formattedFrom : `${formattedFrom} – ${formattedTo}`}
-              </div>
-            </div>
-          )}
+          ) : null}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="summary-period">Report period</Label>
+            <Select
+              value={reportPeriod}
+              onValueChange={(value) => {
+                if (!Object.prototype.hasOwnProperty.call(periodLabels, value)) return;
+                setReportPeriod(value as ReportPeriod);
+                clearSummary();
+              }}
+            >
+              <SelectTrigger id="summary-period">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(periodLabels).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
           <div className="flex items-end">
             <Button className="w-full" onClick={handleGenerate} disabled={!canGenerate}>
@@ -214,11 +236,9 @@ export default function AIReportSummary({
           </div>
         </div>
 
-        {summaryType === "individual" && (
-          <p className="text-sm text-muted-foreground">
-            Selected period: {formattedFrom === formattedTo ? formattedFrom : `${formattedFrom} – ${formattedTo}`}
-          </p>
-        )}
+        <p className="text-sm text-muted-foreground">
+          Reports included: {formattedFrom} – {formattedTo}
+        </p>
 
         {errorMessage && (
           <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">

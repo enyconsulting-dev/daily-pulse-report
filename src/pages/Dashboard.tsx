@@ -450,8 +450,6 @@ export default function Dashboard() {
         <AIReportSummary
           departments={departments ?? []}
           staff={allStaff ?? []}
-          fromDate={fromStr}
-          toDate={toStr}
         />
 
         {/* Summary */}
