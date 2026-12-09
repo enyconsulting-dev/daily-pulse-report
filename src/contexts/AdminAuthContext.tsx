@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 
 interface AdminAuthContextType {
   isAuthenticated: boolean;
@@ -28,13 +29,22 @@ async function readAuthResponse(
 }
 
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [checkedPath, setCheckedPath] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
 
   useEffect(() => {
+    if (pathname !== "/manage-staff" && pathname !== "/admin/login") {
+      setIsLoading(false);
+      setCheckedPath(pathname);
+      return;
+    }
+
     let active = true;
+    setIsLoading(true);
 
     fetch("/api/admin-auth", { credentials: "include" })
       .then(async (response) => {
@@ -56,13 +66,16 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         );
       })
       .finally(() => {
-        if (active) setIsLoading(false);
+        if (active) {
+          setIsLoading(false);
+          setCheckedPath(pathname);
+        }
       });
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [pathname]);
 
   const login = async (password: string): Promise<boolean> => {
     setAuthError(null);
@@ -118,10 +131,19 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
 
   const getAuthHeaders = () =>
     sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {};
+  const isProtectedPath = pathname === "/manage-staff" || pathname === "/admin/login";
 
   return (
     <AdminAuthContext.Provider
-      value={{ isAuthenticated, isLoading, authError, login, logout, requireLogin, getAuthHeaders }}
+      value={{
+        isAuthenticated,
+        isLoading: isProtectedPath && (isLoading || checkedPath !== pathname),
+        authError,
+        login,
+        logout,
+        requireLogin,
+        getAuthHeaders,
+      }}
     >
       {children}
     </AdminAuthContext.Provider>

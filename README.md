@@ -2,21 +2,29 @@
 
 ## Vercel environment variables
 
-Configure these variables in Vercel. Keep the admin and service-role values server-only; do not prefix them with `VITE_`.
+Configure these variables in Vercel. Keep every secret server-only; do not prefix secrets with `VITE_`.
 
-- `VITE_ADMIN_PASSWORD`: existing admin login configuration, also used by the serverless login endpoint for compatibility.
-- `ADMIN_PASSWORD`: recommended server-only replacement for `VITE_ADMIN_PASSWORD`.
+- `ADMIN_PASSWORD`: server-only password for admin login. Remove the old `VITE_ADMIN_PASSWORD` variable; it is no longer accepted.
 - `DASHBOARD_PASSWORD`: separate server-only password for `/dashboard`, configured in the Vercel Production environment.
 - `ADMIN_SESSION_SECRET`: recommended randomly generated secret used to sign the HttpOnly admin session cookie. If unset, the session secret is derived from the configured admin password.
-- `SUPABASE_SERVICE_ROLE_KEY` or `SUPABASE_SECRET_KEY`: Supabase server-only admin key used only by the protected staff deletion and metric-management APIs. The new Supabase secret key name is supported too.
-- `SUPABASE_URL`: Supabase project URL for those APIs. If omitted, they use `VITE_SUPABASE_URL`.
+- `SUPABASE_SERVICE_ROLE_KEY` or `SUPABASE_SECRET_KEY`: Supabase server-only admin key for protected staff, report, dashboard, and AI APIs.
+- `SUPABASE_URL`: Supabase project URL for server APIs. If omitted, they use `VITE_SUPABASE_URL`.
 - `ANTHROPIC_API_KEY`: server-only Claude API key used by the dashboard report-summary endpoint. Never prefix it with `VITE_`.
 - `ANTHROPIC_MODEL`: optional server-only Claude model ID; defaults to `claude-sonnet-5-5`.
+- `HR_PARTNER_API_KEY`: server-only HR Partner API key.
+- `GOOGLE_CHAT_WEBHOOK_URL`: optional server-only Google Chat webhook used for report notifications.
 
-The service-role key bypasses row-level security and must never be exposed to browser code.
-Admin login, staff deletion, and metric management use Vercel serverless functions; use `vercel dev` locally so those endpoints are available.
+The Supabase admin key bypasses row-level security and must never be exposed to browser code. Staff passwords are verified on the server and stored using scrypt; existing SHA-256 hashes are upgraded on successful authentication. Dashboard report reads, staff directory lookups, report status, report writes, HR Partner operations, and admin mutations use server-side APIs. Apply the migration in `supabase/migrations/20261209060000_lock_down_staff_and_report_writes.sql` to remove public staff, report, and timesheet access policies.
+
+The admin/dashboard login, staff-password verification, and AI-summary limits are in-memory and best-effort per serverless instance. Configure Vercel Firewall or a shared rate-limit service for durable, distributed abuse protection.
+
+The previously exposed Google Chat webhook must be revoked and rotated in Google Chat; removing it from the browser code does not invalidate the old URL. Set the replacement in `GOOGLE_CHAT_WEBHOOK_URL`.
+
+Use `vercel dev` locally so the serverless endpoints are available.
 
 The dashboard's AI Report Summary supports individual and department summaries for the selected reporting period. It requires a valid dashboard or admin session, `ANTHROPIC_API_KEY`, and a server-only Supabase admin key. Only the selected reports and their metric values are sent to Claude; staff profile details such as email, employee code, and password hashes are not included. Individual note fields longer than 1,000 characters are shortened, and the summary is instructed to disclose that truncation. AI summaries are drafts for human review and editing; email delivery and scheduled automation are not enabled.
+
+The unauthenticated `GET /api/health` endpoint provides a short-cache application/Supabase check. It includes an `X-Request-Id` and `Server-Timing` value to correlate health-check latency with Vercel function logs without returning secret or report data.
 
 ## Project info
 

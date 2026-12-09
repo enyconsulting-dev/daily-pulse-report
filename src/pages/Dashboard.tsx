@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { useDashboardAuth } from "@/contexts/DashboardAuthContext";
 import { useDepartments, useAllStaffMembers } from "@/hooks/useStaffAndMetrics";
 import { format, subDays, subMonths, subYears, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfQuarter, endOfQuarter } from "date-fns";
 import {
@@ -96,6 +96,7 @@ function getDateRange(preset: DatePreset, customFrom: Date, customTo: Date) {
 }
 
 export default function Dashboard() {
+  const { getAuthHeaders } = useDashboardAuth();
   const [datePreset, setDatePreset] = useState<DatePreset>("today");
   const [customFrom, setCustomFrom] = useState<Date>(new Date());
   const [customTo, setCustomTo] = useState<Date>(new Date());
@@ -120,36 +121,20 @@ export default function Dashboard() {
   const { data: reports, isLoading } = useQuery({
     queryKey: ["dashboard_reports", fromStr, toStr, selectedDept, selectedStaff],
     queryFn: async () => {
-      let query = supabase
-        .from("daily_reports")
-        .select(
-          `
-          id,
-          report_date,
-          created_at,
-          department_id,
-          completed_tasks,
-          blockers,
-          uncompleted_tasks,
-          staff_members(id, name, email),
-          departments(id, name),
-          report_entries(value, department_metrics(metric_name, metric_type, sort_order))
-        `
-        )
-        .gte("report_date", fromStr)
-        .lte("report_date", toStr)
-        .order("report_date", { ascending: false });
-
-      if (selectedDept !== "all") {
-        query = query.eq("department_id", selectedDept);
-      }
-      if (selectedStaff !== "all") {
-        query = query.eq("staff_id", selectedStaff);
-      }
-
-      const { data, error } = await query;
-      if (error) throw error;
-      return data;
+      const params = new URLSearchParams({
+        from: fromStr,
+        to: toStr,
+        departmentId: selectedDept,
+        staffId: selectedStaff,
+      });
+      const response = await fetch(`/api/dashboard-reports?${params}`, {
+        credentials: "include",
+        headers: getAuthHeaders(),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || `Unable to load reports (HTTP ${response.status})`);
+      if (!Array.isArray(result?.reports)) throw new Error("Dashboard reports API returned an invalid response");
+      return result.reports;
     },
   });
 

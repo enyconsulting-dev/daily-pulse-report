@@ -1,9 +1,7 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
-import { useDepartments, useAllStaffMembers } from "@/hooks/useStaffAndMetrics";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDepartments } from "@/hooks/useStaffAndMetrics";
 import { useHREmployees, HREmployee } from "@/hooks/useHRPartner";
-import { hashPassword } from "@/lib/passwordUtils";
 import {
   Select,
   SelectContent,
@@ -47,8 +45,30 @@ export default function ManageStaff() {
   const location = useLocation();
   const { requireLogin, getAuthHeaders } = useAdminAuth();
   const { data: departments } = useDepartments();
-  const { data: allStaff } = useAllStaffMembers();
-  const { data: hrEmployees, isLoading: loadingHR } = useHREmployees();
+  const { data: allStaff } = useQuery({
+    queryKey: ["admin_staff_members"],
+    queryFn: async () => {
+      const response = await fetch("/api/staff", { credentials: "include", headers: getAuthHeaders() });
+      const result = await response.json().catch(() => null);
+      if (response.status === 401) {
+        requireLogin();
+        navigate("/admin/login", { state: { from: location }, replace: true });
+        throw new Error("Your admin session expired. Sign in again.");
+      }
+      if (!response.ok) throw new Error(result?.error || "Unable to load staff members");
+      if (!Array.isArray(result?.staff)) throw new Error("Staff API returned an invalid response");
+      return result.staff as Array<{
+        id: string;
+        name: string;
+        email: string | null;
+        employee_code: string | null;
+        is_active: boolean;
+        has_password: boolean;
+        assigned_departments: Array<{ id: string; name: string }>;
+      }>;
+    },
+  });
+  const { data: hrEmployees, isLoading: loadingHR } = useHREmployees(getAuthHeaders());
 
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
@@ -99,37 +119,25 @@ export default function ManageStaff() {
     }
     setAdding(true);
     try {
-      // Hash password if provided
-      let passwordHash = null;
-      if (newPassword.trim()) {
-        passwordHash = await hashPassword(newPassword.trim());
-      }
-
-      // Create staff member
-      const { data: staffData, error: staffError } = await supabase
-        .from("staff_members")
-        .insert({ 
-          name: newName.trim(), 
+      if (newPassword.length < 8) throw new Error("Set a password of at least 8 characters");
+      const response = await fetch("/api/staff", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({
+          name: newName.trim(),
           email: newEmail.trim() || null,
           employee_code: newEmployeeCode.trim() || null,
-          password_hash: passwordHash,
-        })
-        .select()
-        .single();
-
-      if (staffError) throw staffError;
-
-      // Create department assignments
-      const assignments = newDeptIds.map((deptId) => ({
-        staff_id: staffData.id,
-        department_id: deptId,
-      }));
-
-      const { error: assignmentError } = await supabase
-        .from("staff_department_assignments")
-        .insert(assignments);
-
-      if (assignmentError) throw assignmentError;
+          password: newPassword,
+          department_ids: newDeptIds,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (response.status === 401) {
+        requireLogin();
+        navigate("/admin/login", { state: { from: location }, replace: true });
+      }
+      if (!response.ok) throw new Error(result?.error || "Unable to create staff member");
 
       toast.success(`${newName.trim()} added successfully`);
       setNewName("");
@@ -137,24 +145,42 @@ export default function ManageStaff() {
       setNewEmployeeCode("");
       setNewPassword("");
       setNewDeptIds([]);
+      queryClient.invalidateQueries({ queryKey: ["admin_staff_members"] });
       queryClient.invalidateQueries({ queryKey: ["all_staff_members"] });
       queryClient.invalidateQueries({ queryKey: ["staff_members"] });
-    } catch (error: any) {
-      toast.error(error.message);
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : "Unable to create staff member");
+    } finally {
+      setAdding(false);
     }
-    setAdding(false);
   };
 
-  const toggleActive = async (id: string, currentActive: boolean) => {
-    const { error } = await supabase
-      .from("staff_members")
-      .update({ is_active: !currentActive })
-      .eq("id", id);
-    if (error) {
-      toast.error(error.message);
-    } else {
+  const toggleActive = async (staff: NonNullable<typeof allStaff>[number]) => {
+    try {
+      const response = await fetch("/api/staff", {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({
+          id: staff.id,
+          name: staff.name,
+          email: staff.email,
+          employee_code: staff.employee_code,
+          is_active: !staff.is_active,
+          department_ids: staff.assigned_departments.map((department) => department.id),
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (response.status === 401) {
+        requireLogin();
+        navigate("/admin/login", { state: { from: location }, replace: true });
+      }
+      if (!response.ok) throw new Error(result?.error || "Unable to update staff status");
+      queryClient.invalidateQueries({ queryKey: ["admin_staff_members"] });
       queryClient.invalidateQueries({ queryKey: ["all_staff_members"] });
       queryClient.invalidateQueries({ queryKey: ["staff_members"] });
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : "Unable to update staff status");
     }
   };
 
@@ -179,6 +205,7 @@ export default function ManageStaff() {
 
       toast.success(`${staffToDelete.name} and their related records were permanently deleted.`);
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin_staff_members"] }),
         queryClient.invalidateQueries({ queryKey: ["all_staff_members"] }),
         queryClient.invalidateQueries({ queryKey: ["staff_members"] }),
         queryClient.invalidateQueries({ queryKey: ["staff_assigned_departments", staffToDelete.id] }),
@@ -193,12 +220,19 @@ export default function ManageStaff() {
     }
   };
 
-  const handleEdit = (id: string, currentName: string, currentEmail: string | null, currentEmployeeCode: string | null, currentDepts: any[], currentPasswordHash: string | null = null) => {
+  const handleEdit = (
+    id: string,
+    currentName: string,
+    currentEmail: string | null,
+    currentEmployeeCode: string | null,
+    currentDepts: Array<{ id: string; name: string }>,
+    hasPassword: boolean,
+  ) => {
     setEditingId(id);
     setEditedName(currentName);
     setEditedEmail(currentEmail || "");
     setEditedEmployeeCode(currentEmployeeCode || "");
-    setEditedPassword(currentPasswordHash ? "***" : ""); // Show *** if password exists
+    setEditedPassword(hasPassword ? "***" : "");
     setEditedDeptIds(currentDepts.map((d) => d.id) || []);
   };
 
@@ -213,80 +247,38 @@ export default function ManageStaff() {
     }
 
     try {
-      // Hash password if user entered a new one (not ***)
-      let passwordHash: string | null = null;
-      if (editedPassword.trim() && editedPassword !== "***") {
-        passwordHash = await hashPassword(editedPassword.trim());
-      }
-
-      // Update staff member info
-      const updateData: any = {
+      const payload: Record<string, unknown> = {
+        id,
         name: editedName.trim(),
         email: editedEmail.trim() || null,
-        employee_code: editedEmployeeCode.trim() || null
+        employee_code: editedEmployeeCode.trim() || null,
+        is_active: allStaff?.find((staff) => staff.id === id)?.is_active ?? true,
+        department_ids: editedDeptIds,
       };
-      
-      // Only update password if a new one was provided
-      if (editedPassword.trim() && editedPassword !== "***") {
-        updateData.password_hash = passwordHash;
-      } else if (editedPassword === "") {
-        // Clear password if user explicitly cleared it
-        updateData.password_hash = null;
+      if (editedPassword && editedPassword !== "***") {
+        if (editedPassword.length < 8) throw new Error("New passwords must be at least 8 characters");
+        payload.password = editedPassword;
       }
-      // If password is "***", don't update password field (keep existing)
-
-      const { error: updateError } = await supabase
-        .from("staff_members")
-        .update(updateData)
-        .eq("id", id);
-
-      if (updateError) throw updateError;
-
-      // Get current department assignments
-      const { data: currentAssignments, error: fetchError } = await supabase
-        .from("staff_department_assignments")
-        .select("department_id")
-        .eq("staff_id", id);
-
-      if (fetchError) throw fetchError;
-
-      const currentDeptIds = (currentAssignments || []).map((a: any) => a.department_id);
-      
-      // Find departments to add and remove
-      const deptIdsToAdd = editedDeptIds.filter((id) => !currentDeptIds.includes(id));
-      const deptIdsToRemove = currentDeptIds.filter((id) => !editedDeptIds.includes(id));
-
-      // Remove departments
-      if (deptIdsToRemove.length > 0) {
-        const { error: deleteError } = await supabase
-          .from("staff_department_assignments")
-          .delete()
-          .eq("staff_id", id)
-          .in("department_id", deptIdsToRemove);
-
-        if (deleteError) throw deleteError;
+      const response = await fetch("/api/staff", {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json().catch(() => null);
+      if (response.status === 401) {
+        requireLogin();
+        navigate("/admin/login", { state: { from: location }, replace: true });
       }
-
-      // Add departments
-      if (deptIdsToAdd.length > 0) {
-        const { error: insertError } = await supabase
-          .from("staff_department_assignments")
-          .insert(
-            deptIdsToAdd.map((deptId) => ({
-              staff_id: id,
-              department_id: deptId,
-            }))
-          );
-
-        if (insertError) throw insertError;
-      }
+      if (!response.ok) throw new Error(result?.error || "Unable to update staff member");
 
       toast.success("Staff member updated successfully");
       setEditingId(null);
+      queryClient.invalidateQueries({ queryKey: ["admin_staff_members"] });
       queryClient.invalidateQueries({ queryKey: ["all_staff_members"] });
       queryClient.invalidateQueries({ queryKey: ["staff_members"] });
-    } catch (error: any) {
-      toast.error(error.message);
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : "Unable to update staff member");
     }
   };
 
@@ -499,11 +491,11 @@ export default function ManageStaff() {
                           type="password"
                           value={editedPassword}
                           onChange={(e) => setEditedPassword(e.target.value)}
-                          placeholder={staff.password_hash ? "Leave blank to keep current" : "Set password"}
+                          placeholder={staff.has_password ? "Leave blank to keep current" : "Set password"}
                           className="h-8 text-xs"
                         />
                       ) : (
-                        staff.password_hash ? "✓ Set" : "—"
+                        staff.has_password ? "✓ Set" : "Required"
                       )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
@@ -571,7 +563,7 @@ export default function ManageStaff() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => handleEdit(staff.id, staff.name, staff.email, staff.employee_code, staff.assigned_departments || [], staff.password_hash)}
+                            onClick={() => handleEdit(staff.id, staff.name, staff.email, staff.employee_code, staff.assigned_departments || [], staff.has_password)}
                           >
                             <Edit2 className="mr-1 h-4 w-4" />
                             Edit
@@ -579,7 +571,7 @@ export default function ManageStaff() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => toggleActive(staff.id, staff.is_active)}
+                            onClick={() => toggleActive(staff)}
                           >
                             {staff.is_active ? (
                               <>

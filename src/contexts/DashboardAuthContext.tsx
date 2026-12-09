@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 
 interface DashboardAuthContextValue {
   isAuthenticated: boolean;
@@ -25,13 +26,22 @@ async function readDashboardAuthResponse(
 }
 
 export function DashboardAuthProvider({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [checkedPath, setCheckedPath] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
 
   useEffect(() => {
+    if (pathname !== "/dashboard" && pathname !== "/dashboard/login") {
+      setIsLoading(false);
+      setCheckedPath(pathname);
+      return;
+    }
+
     let active = true;
+    setIsLoading(true);
     fetch("/api/dashboard-auth", { credentials: "include" })
       .then(async (response) => {
         if (!response.ok) throw new Error(`Dashboard session check failed (HTTP ${response.status})`);
@@ -45,13 +55,16 @@ export function DashboardAuthProvider({ children }: { children: ReactNode }) {
         setAuthError(error instanceof Error ? error.message : "Unable to verify dashboard session.");
       })
       .finally(() => {
-        if (active) setIsLoading(false);
+        if (active) {
+          setIsLoading(false);
+          setCheckedPath(pathname);
+        }
       });
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [pathname]);
 
   const login = async (password: string) => {
     setAuthError(null);
@@ -92,10 +105,18 @@ export function DashboardAuthProvider({ children }: { children: ReactNode }) {
 
   const getAuthHeaders = () =>
     sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {};
+  const isProtectedPath = pathname === "/dashboard" || pathname === "/dashboard/login";
 
   return (
     <DashboardAuthContext.Provider
-      value={{ isAuthenticated, isLoading, authError, login, logout, getAuthHeaders }}
+      value={{
+        isAuthenticated,
+        isLoading: isProtectedPath && (isLoading || checkedPath !== pathname),
+        authError,
+        login,
+        logout,
+        getAuthHeaders,
+      }}
     >
       {children}
     </DashboardAuthContext.Provider>

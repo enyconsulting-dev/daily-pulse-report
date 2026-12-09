@@ -7,6 +7,9 @@ import { getReportVoiceInstruction, validateReportSummaryRequest } from "../lib/
 
 const maxReports = 500;
 const maxNotesCharactersPerField = 1000;
+const summaryWindowMs = 60 * 60 * 1000;
+const maxSummaryRequests = 10;
+const summaryRequestsByIp = new Map<string, { count: number; startedAt: number }>();
 
 type SummaryReport = {
   report_date: string;
@@ -58,6 +61,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!isValidDashboardSession(req) && !isValidAdminSession(req)) {
     return res.status(401).json({ error: "Dashboard authentication required" });
   }
+
+  const ip = req.headers["x-forwarded-for"]?.toString().split(",").pop()?.trim() || "unknown";
+  const now = Date.now();
+  for (const [key, record] of summaryRequestsByIp) {
+    if (now - record.startedAt >= summaryWindowMs) summaryRequestsByIp.delete(key);
+  }
+  if (summaryRequestsByIp.size > 5000) {
+    const oldestIp = summaryRequestsByIp.keys().next().value;
+    if (oldestIp) summaryRequestsByIp.delete(oldestIp);
+  }
+  const currentRequests = summaryRequestsByIp.get(ip);
+  if (currentRequests && now - currentRequests.startedAt < summaryWindowMs && currentRequests.count >= maxSummaryRequests) {
+    res.setHeader("Retry-After", String(Math.ceil(summaryWindowMs / 1000)));
+    return res.status(429).json({ error: "Too many AI summary requests. Try again in one hour." });
+  }
+  summaryRequestsByIp.set(ip, {
+    count: (currentRequests?.count ?? 0) + 1,
+    startedAt: currentRequests?.startedAt ?? now,
+  });
 
   const validation = validateReportSummaryRequest(req.body);
   if (validation.success === false) {

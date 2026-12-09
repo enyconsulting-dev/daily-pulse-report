@@ -15,63 +15,43 @@ export interface HREmployee {
   avatar?: string;
 }
 
-export function useHREmployees() {
+export function useHREmployees(authHeaders: Record<string, string>) {
   return useQuery({
     queryKey: ["hr_employees"],
     queryFn: async () => {
       const response = await fetch(`${BASE_URL}/employees`, {
         method: 'GET',
+        credentials: "include",
+        headers: authHeaders,
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || `Unable to load HR Partner employees (HTTP ${response.status})`);
       }
 
-      const data = await response.json();
-      console.log(data)
-      return data as HREmployee[];
+      return await response.json() as HREmployee[];
     },
   });
 }
 
 export function useHRSubmit() {
   return useMutation({
-    mutationFn: async (data: any) => {
-      const { employee_code, timesheet_date, timesheet_data } = data;
-      
-      const promises = timesheet_data.map((entry: any) => {
-        const formData = new FormData();
-        formData.append('employee_code', employee_code);
-        formData.append('start_time', `${timesheet_date} ${entry.start_time}`);
-        formData.append('end_time', `${timesheet_date} ${entry.end_time}`);
-        if (entry.notes) {
-          formData.append('notes', entry.notes);
-        }
-
-        console.log('Submitting timesheet entry:', {
-          employee_code,
-          start_time: `${timesheet_date} ${entry.start_time}`,
-          end_time: `${timesheet_date} ${entry.end_time}`,
-          notes: entry.notes
-        });
-
-        return fetch(`${BASE_URL}/timeclock`, {
-          method: 'POST',
-          body: formData
-        });
+    mutationFn: async (data: {
+      staff_id: string;
+      password: string;
+      timesheet_date: string;
+      timesheet_data: Array<{ start_time: string; end_time: string; notes: string }>;
+    }) => {
+      const response = await fetch(`${BASE_URL}/timeclock`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
       });
-      
-      const responses = await Promise.all(promises);
-      
-      for (const response of responses) {
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          console.error('HR Partner error:', errorData);
-          throw new Error(`HTTP error! status: ${response.status} - ${JSON.stringify(errorData)}`);
-        }
-      }
-      
-      return { success: true };
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || `Unable to submit timesheet (HTTP ${response.status})`);
+      return result as { success: boolean };
     }
   });
 }

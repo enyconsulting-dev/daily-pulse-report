@@ -1,16 +1,12 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import {
   useDepartments,
   useAllStaffMembers,
   useDepartmentMetrics,
-  useCheckTodayReport,
-  useStaffAssignedDepartments,
-  useCheckTodayTimesheet,
+  useReportStatus,
 } from "@/hooks/useStaffAndMetrics";
 import { useHRSubmit } from "@/hooks/useHRPartner";
-import { verifyPassword } from "@/lib/passwordUtils";
 import {
   Select,
   SelectContent,
@@ -115,14 +111,14 @@ export default function ReportForm() {
   const reportDateStr = format(reportDate, "yyyy-MM-dd");
 
   const { data: allStaff } = useAllStaffMembers();
-  const { data: assignedDepartments } = useStaffAssignedDepartments(selectedStaffId);
   const { data: metrics } = useDepartmentMetrics(selectedDepartmentId);
-  const { data: todayReports, isLoading: checkingReport } =
-    useCheckTodayReport(selectedStaffId, reportDateStr);
-  const { data: todayTimesheets } = useCheckTodayTimesheet(selectedStaffId, reportDateStr);
+  const { data: reportStatus, isLoading: checkingReport } =
+    useReportStatus(selectedStaffId, reportDateStr, passwordVerified ? enteredPassword : undefined);
+  const todayReports = reportStatus?.reports;
 
   const activeStaff = allStaff?.filter((staff) => staff.is_active);
-  const selectedStaff = activeStaff?.find((s) => s.id === selectedStaffId) as any;
+  const selectedStaff = activeStaff?.find((s) => s.id === selectedStaffId);
+  const assignedDepartments = selectedStaff?.assigned_departments;
   const selectedDept = assignedDepartments?.find((d) => d.id === selectedDepartmentId);
   
   // Check if already submitted for this specific department
@@ -131,39 +127,35 @@ export default function ReportForm() {
   ) || false;
 
   // Check if timesheet already submitted
-  const alreadySubmittedTimesheet = (todayTimesheets?.length ?? 0) > 0;
+  const alreadySubmittedTimesheet = reportStatus?.timesheet_submitted ?? false;
 
   // Get departments that still need reports
   const departmentsNeedingReports = assignedDepartments?.filter(
     (d) => !todayReports?.some((r: any) => r.department_id === d.id)
   ) || [];
 
-  // Check if password verification is needed
-  const needsPasswordVerification = selectedStaff?.password_hash && !passwordVerified;
-
-  // Check if staff is ready (selected + password verified if needed)
-  const staffReady = selectedStaff && (passwordVerified || !selectedStaff.password_hash);
+  const staffReady = selectedStaff && passwordVerified;
 
   const handlePasswordVerify = async () => {
-    if (!selectedStaff?.password_hash) {
-      setPasswordVerified(true);
-      return;
-    }
-
+    if (!selectedStaffId || !enteredPassword.trim()) return;
     setVerifyingPassword(true);
     try {
-      const isValid = await verifyPassword(enteredPassword, selectedStaff.password_hash);
-      if (isValid) {
-        setPasswordVerified(true);
-        toast.success("Password verified!");
-      } else {
-        toast.error("Incorrect password");
-        setEnteredPassword("");
-      }
-    } catch (error: any) {
-      toast.error("Error verifying password");
+      const response = await fetch("/api/staff-auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ staff_id: selectedStaffId, password: enteredPassword }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || "Unable to verify password");
+      setPasswordVerified(true);
+      toast.success("Password verified!");
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : "Unable to verify password");
+      setEnteredPassword("");
+      setPasswordVerified(false);
+    } finally {
+      setVerifyingPassword(false);
     }
-    setVerifyingPassword(false);
   };
 
   const updateTimesheetEntry = (index: number, field: keyof TimesheetEntry, value: string) => {
@@ -207,33 +199,15 @@ export default function ReportForm() {
 
     setSubmittingTimesheet(true);
     try {
-      // const rows = filledEntries.map((e) => ({
-      //   staff_id: selectedStaffId,
-      //   timesheet_date: reportDateStr,
-      //   start_time: `${reportDateStr} ${e.start_time}`,
-      //   end_time: `${reportDateStr} ${e.end_time}`,
-      //   notes: e.notes || null,
-      // }));
-
-      // const { error } = await supabase.from("timesheets").insert(rows);
-
-      // if (error) throw error;
-
-      // toast.success("Timesheet submitted successfully!");
-
-      // setTimesheetEntries(getDefaultTimesheetEntries(reportDate));
-      // queryClient.invalidateQueries({ queryKey: ["today_timesheet"] });
-
-      // Send to HR Partner dummy hook
-      if (selectedStaff?.employee_code) {
-        hrSubmit.mutate({
-          employee_code: selectedStaff.employee_code,
+      await hrSubmit.mutateAsync({
+          staff_id: selectedStaffId,
+          password: enteredPassword,
           timesheet_date: reportDateStr,
           timesheet_data: filledEntries
         });
-      } else {
-        console.warn("No employee code found for selected staff, skipping HR Partner submission");
-      }
+      toast.success("Timesheet submitted successfully!");
+      queryClient.invalidateQueries({ queryKey: ["report_status", selectedStaffId, reportDateStr] });
+      setTimesheetEntries(getDefaultTimesheetEntries(reportDate));
     } catch (err: any) {
       toast.error(err.message || "Failed to submit timesheet");
     } finally {
@@ -286,122 +260,37 @@ export default function ReportForm() {
 
     setSubmitting(true);
     try {
-      const { data: report, error: reportError } = await supabase
-        .from("daily_reports")
-        .insert({
+      const response = await fetch("/api/submit-report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           staff_id: selectedStaffId,
           department_id: selectedDepartmentId,
           report_date: reportDateStr,
+          password: enteredPassword,
           completed_tasks: completedNotes,
           blockers: blockerNotes,
           uncompleted_tasks: uncompletedNotes,
-        })
-        .select("id")
-        .single();
-
-      if (reportError) {
-        if (reportError.code === "23505") {
-          toast.error("You have already submitted a report for this department today");
-          return;
-        }
-        throw reportError;
-      }
-
-      const entries = filledMetrics.map((m) => ({
-        report_id: report.id,
-        metric_id: m.id,
-        value: parseFloat(metricValues[m.id]),
-      }));
-
-      const { error: entriesError } = await supabase
-        .from("report_entries")
-        .insert(entries);
-
-      if (entriesError) throw entriesError;
-
-      // Send data to Google Chat webhook
-      const metricsText = filledMetrics
-        .map((m) => `${m.metric_name}: ${metricValues[m.id]}${m.metric_type === "percentage" ? "%" : ""}`)
-        .join("\n");
-
-      const webhookMessage = {
-        text: `Daily Report Submission`,
-        cards: [
-          {
-            header: {
-              title: "📊 Daily Report Submitted",
-              subtitle: `${format(reportDate, "PPP")}`,
-            },
-            sections: [
-              {
-                widgets: [
-                  {
-                    textParagraph: {
-                      text: `<b>Staff:</b> ${selectedStaff?.name}\n<b>Department:</b> ${selectedDept?.name}`,
-                    },
-                  },
-                  {
-                    textParagraph: {
-                      text: `<b>Key Metrics:</b>\n${metricsText}`,
-                    },
-                  },
-                  ...(completedNotes
-                    ? [
-                        {
-                          textParagraph: {
-                            text: `<b>✓ Completed:</b>\n${completedNotes}`,
-                          },
-                        },
-                      ]
-                    : []),
-                  ...(blockerNotes
-                    ? [
-                        {
-                          textParagraph: {
-                            text: `<b>⚠️ Blockers:</b>\n${blockerNotes}`,
-                          },
-                        },
-                      ]
-                    : []),
-                  ...(uncompletedNotes
-                    ? [
-                        {
-                          textParagraph: {
-                            text: `<b>→ Next Priorities:</b>\n${uncompletedNotes}`,
-                          },
-                        },
-                      ]
-                    : []),
-                ],
-              },
-            ],
-          },
-        ],
-      };
-
-      await fetch(
-        "https://chat.googleapis.com/v1/spaces/AAQAvJmVRG8/messages?key=AIzaSyDdI0hCZtE6vySjMm-WEfRq3CPzqKqqsHI&token=MuMyJFHu0KonPMNyB-qk3qbYka8MMR52yITuoaQUA_I",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(webhookMessage),
-        }
-      ).catch((err) => {
-        console.error("Error sending to Google Chat:", err);
-        // Don't fail the report submission if webhook fails
+          entries: filledMetrics.map((metric) => ({
+            metric_id: metric.id,
+            value: parseFloat(metricValues[metric.id]),
+          })),
+        }),
       });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || `Unable to submit report (HTTP ${response.status})`);
 
       toast.success("Report submitted successfully!");
       setMetricValues({});
       setCompletedNotes("");
       setBlockerNotes("");
       setUncompletedNotes("");
+      setEnteredPassword("");
+      setPasswordVerified(false);
       setSelectedDepartmentId(undefined);
-      queryClient.invalidateQueries({ queryKey: ["today_report"] });
-    } catch (err: any) {
-      toast.error(err.message || "Failed to submit report");
+      queryClient.invalidateQueries({ queryKey: ["report_status"] });
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit report");
     } finally {
       setSubmitting(false);
     }
@@ -475,7 +364,7 @@ export default function ReportForm() {
           </Select>
         </div>
 
-        {selectedStaff && selectedStaff.password_hash && !passwordVerified && (
+        {selectedStaff && !passwordVerified && (
           <Card className="border-orange-200 bg-orange-50">
             <CardContent className="pt-6">
               <div className="space-y-4">
@@ -484,7 +373,7 @@ export default function ReportForm() {
                     Password Required
                   </Label>
                   <p className="text-xs text-muted-foreground mb-2">
-                    Please enter your password to access the reporting form
+                    Enter your reporting password. Contact an administrator if one has not been configured.
                   </p>
                   <Input
                     id="password"

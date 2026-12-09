@@ -6,7 +6,7 @@ const DASHBOARD_COOKIE_NAME = "daily_pulse_dashboard";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
 
 export function getAdminPassword(): string | undefined {
-  return process.env.ADMIN_PASSWORD || process.env.VITE_ADMIN_PASSWORD;
+  return process.env.ADMIN_PASSWORD;
 }
 
 export function getAdminSessionSecret(): string | undefined {
