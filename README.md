@@ -21,6 +21,8 @@ The admin/dashboard login, staff-password verification, and AI-summary limits ar
 
 The previously exposed Google Chat webhook must be revoked and rotated in Google Chat; removing it from the browser code does not invalidate the old URL. Set the replacement in `GOOGLE_CHAT_WEBHOOK_URL`.
 
+After a report is saved, the server sends a Google Chat card with staff, department, date, metric values, and each non-empty section for completed tasks, blockers, and next-day priorities. The report form warns when saving succeeds but the webhook notification is not confirmed.
+
 Use `vercel dev` locally so the serverless endpoints are available.
 
 The dashboard's AI Report Summary supports individual and department summaries for the selected reporting period. It requires a valid dashboard or admin session, `ANTHROPIC_API_KEY`, and a server-only Supabase admin key. Only the selected reports and their metric values are sent to Claude; staff profile details such as email, employee code, and password hashes are not included. Individual note fields longer than 1,000 characters are shortened, and the summary is instructed to disclose that truncation. AI summaries are drafts for human review and editing; email delivery and scheduled automation are not enabled.

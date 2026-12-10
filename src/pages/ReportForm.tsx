@@ -280,7 +280,11 @@ export default function ReportForm() {
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error || `Unable to submit report (HTTP ${response.status})`);
 
-      toast.success("Report submitted successfully!");
+      if (result?.notificationSent) {
+        toast.success("Report submitted successfully!");
+      } else {
+        toast.warning("Report was saved, but the Google Chat notification could not be confirmed.");
+      }
       setMetricValues({});
       setCompletedNotes("");
       setBlockerNotes("");

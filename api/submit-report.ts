@@ -4,6 +4,7 @@ import type { Database } from "../src/integrations/supabase/types";
 import { requestIsSameOrigin } from "../lib/adminSession.js";
 import { getSupabaseAdminCredentials } from "../lib/supabaseAdminConfig.js";
 import { getStaffGlobalPassword, verifyStaffPassword } from "../lib/staffPassword.js";
+import { buildGoogleChatNotification } from "../lib/googleChatNotification.js";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -179,15 +180,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const notification = await fetch(webhookUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: [
-            "Daily report submitted",
-            `Staff: ${staff.name}`,
-            `Department: ${department?.name ?? "Unknown"}`,
-            `Date: ${request.report_date}`,
-            ...request.entries.map((entry) => `${metricById.get(entry.metric_id)?.metric_name}: ${entry.value}`),
-          ].join("\n"),
-        }),
+        body: JSON.stringify(buildGoogleChatNotification({
+          staffName: staff.name,
+          departmentName: department?.name ?? "Unknown",
+          reportDate: request.report_date,
+          completedTasks: request.completed_tasks,
+          blockers: request.blockers,
+          nextPriorities: request.uncompleted_tasks,
+          metrics: request.entries.map((entry) => ({
+            metric_name: metricById.get(entry.metric_id)?.metric_name ?? "Metric",
+            metric_type: metricById.get(entry.metric_id)?.metric_type ?? "number",
+            value: entry.value,
+          })),
+        })),
         signal: AbortSignal.timeout(5000),
       });
       notificationSent = notification.ok;
@@ -197,6 +202,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   } else if (webhookUrl) {
     console.error("Google Chat webhook was not sent: configured URL must use chat.googleapis.com");
+  } else {
+    console.error("Google Chat notification was not sent: GOOGLE_CHAT_WEBHOOK_URL is not configured");
   }
 
   return res.status(201).json({ id: report.id, notificationSent });
