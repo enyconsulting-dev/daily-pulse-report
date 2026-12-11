@@ -21,6 +21,45 @@ describe("validateReportSummaryRequest", () => {
       },
     });
 
+    describe("all-department summaries", () => {
+      it("accepts a cross-department request without a single department ID", () => {
+        expect(validateReportSummaryRequest({
+          reportType: "all-departments",
+          from: "2026-03-01",
+          to: "2026-03-07",
+        })).toEqual({
+          success: true,
+          data: {
+            reportType: "all-departments",
+            from: "2026-03-01",
+            to: "2026-03-07",
+          },
+        });
+      });
+
+      it("rejects single-department filters for an all-department summary", () => {
+        expect(validateReportSummaryRequest({
+          reportType: "all-departments",
+          departmentId,
+          from: "2026-03-01",
+          to: "2026-03-07",
+        })).toMatchObject({ success: false });
+      });
+
+      it("limits all-department summaries to weekly or monthly ranges", () => {
+        expect(validateReportSummaryRequest({
+          reportType: "all-departments",
+          from: "2026-01-01",
+          to: "2026-02-01",
+        })).toMatchObject({ success: false, error: "All-department reports support weekly or monthly date ranges only" });
+      });
+
+      it("sets a CEO-facing management voice for all-department reports", () => {
+        expect(getReportVoiceInstruction("all-departments")).toContain("senior manager");
+        expect(getReportVoiceInstruction("all-departments")).toContain("ENO EKA");
+      });
+    });
+
     describe("getReportVoiceInstruction", () => {
       it("requires first-person voice for individual summaries", () => {
         const instruction = getReportVoiceInstruction("individual");

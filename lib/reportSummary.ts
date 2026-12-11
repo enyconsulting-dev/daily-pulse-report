@@ -1,6 +1,6 @@
 export type ReportSummaryRequest = {
-  reportType: "individual" | "department";
-  departmentId: string;
+  reportType: "individual" | "department" | "all-departments";
+  departmentId?: string;
   staffId?: string;
   from: string;
   to: string;
@@ -13,6 +13,9 @@ export type ReportSummaryValidation =
 export function getReportVoiceInstruction(reportType: ReportSummaryRequest["reportType"]): string {
   if (reportType === "individual") {
     return "For an individual summary, write the report in first person as the selected staff member, using I, me, and my. Do not narrate the person's work in third person or refer to them by name in the narrative. Keep the scope and date-range heading factual, and do not invent personal opinions or feelings.";
+  }
+  if (reportType === "all-departments") {
+    return "Write as a senior manager presenting a concise but detailed cross-department report to ENO EKA, CEO of ENY Consulting. Address the CEO professionally, and distinguish verified report facts from cautious observations.";
   }
   return "For a department summary, use a neutral organizational voice and refer to the department or team. Do not write as an individual staff member.";
 }
@@ -35,11 +38,8 @@ export function validateReportSummaryRequest(body: unknown): ReportSummaryValida
   }
 
   const request = body as Record<string, unknown>;
-  if (request.reportType !== "individual" && request.reportType !== "department") {
-    return { success: false, error: "Choose an individual or department summary" };
-  }
-  if (typeof request.departmentId !== "string" || !uuidPattern.test(request.departmentId)) {
-    return { success: false, error: "A valid department is required" };
+  if (request.reportType !== "individual" && request.reportType !== "department" && request.reportType !== "all-departments") {
+    return { success: false, error: "Choose an individual, department, or all-departments summary" };
   }
   if (typeof request.from !== "string" || !isValidDate(request.from)) {
     return { success: false, error: "A valid start date is required" };
@@ -54,8 +54,29 @@ export function validateReportSummaryRequest(body: unknown): ReportSummaryValida
   if (rangeDays < 1) {
     return { success: false, error: "The end date must be on or after the start date" };
   }
+  if (request.reportType === "all-departments" && rangeDays > 31) {
+    return { success: false, error: "All-department reports support weekly or monthly date ranges only" };
+  }
   if (rangeDays > maxRangeDays) {
     return { success: false, error: "Choose a date range of 366 days or less" };
+  }
+
+  if (request.reportType === "all-departments") {
+    if (request.departmentId !== undefined || request.staffId !== undefined) {
+      return { success: false, error: "All-department summaries cannot be restricted to a department or staff member" };
+    }
+    return {
+      success: true,
+      data: {
+        reportType: "all-departments",
+        from: request.from,
+        to: request.to,
+      },
+    };
+  }
+
+  if (typeof request.departmentId !== "string" || !uuidPattern.test(request.departmentId)) {
+    return { success: false, error: "A valid department is required" };
   }
 
   if (request.reportType === "individual") {
