@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
-import { Copy, Eye, Pencil, Sparkles } from "lucide-react";
+import { Copy, Eye, FileSpreadsheet, FileText, Pencil, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { getReportPeriodRange, type ReportPeriod } from "../../lib/reportPeriod";
+import { isAllDepartmentReportData, type AllDepartmentReportData } from "../../lib/allDepartmentReport";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -16,7 +17,7 @@ type StaffOption = {
   name: string;
   assigned_departments?: Array<{ id: string; name: string } | null> | null;
 };
-type SummaryType = "individual" | "department";
+type SummaryType = "individual" | "department" | "all-departments";
 
 interface AIReportSummaryProps {
   departments: DepartmentOption[];
@@ -33,7 +34,10 @@ export default function AIReportSummary({
   const [staffId, setStaffId] = useState("all");
   const [summary, setSummary] = useState("");
   const [reportCount, setReportCount] = useState<number | null>(null);
+  const [allDepartmentData, setAllDepartmentData] = useState<AllDepartmentReportData | null>(null);
+  const [comparisonDateRange, setComparisonDateRange] = useState<{ from: string; to: string } | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const summaryPreviewRef = useRef<HTMLElement>(null);
@@ -44,15 +48,15 @@ export default function AIReportSummary({
       .sort((left, right) => left.name.localeCompare(right.name)),
     [departmentId, staff],
   );
-  const canGenerate = departmentId !== "all" &&
-    (summaryType === "department" || staffId !== "all") &&
+  const canGenerate = (summaryType === "all-departments" ||
+    (departmentId !== "all" && (summaryType === "department" || staffId !== "all"))) &&
     !isGenerating;
   const { from, to } = getReportPeriodRange(reportPeriod);
   const fromDate = format(from, "yyyy-MM-dd");
   const toDate = format(to, "yyyy-MM-dd");
   const formattedFrom = format(from, "PPP");
   const formattedTo = format(to, "PPP");
-  const periodLabels: Record<ReportPeriod, string> = {
+  const allPeriodLabels: Record<ReportPeriod, string> = {
     "this-week": "This week",
     "last-week": "Last week",
     "this-month": "This month",
@@ -60,10 +64,19 @@ export default function AIReportSummary({
     "this-quarter": "This quarter",
     "last-quarter": "Last quarter",
   };
+  const overallPeriodLabels: Partial<Record<ReportPeriod, string>> = {
+    "this-week": "This week",
+    "last-week": "Last week",
+    "this-month": "This month",
+    "last-month": "Last month",
+  };
+  const periodLabels = summaryType === "all-departments" ? overallPeriodLabels : allPeriodLabels;
 
   const clearSummary = () => {
     setSummary("");
     setReportCount(null);
+    setAllDepartmentData(null);
+    setComparisonDateRange(null);
     setIsEditing(false);
     setErrorMessage(null);
   };
@@ -76,7 +89,7 @@ export default function AIReportSummary({
     try {
       const requestBody = {
         reportType: summaryType,
-        departmentId,
+        ...(summaryType !== "all-departments" ? { departmentId } : {}),
         ...(summaryType === "individual" ? { staffId } : {}),
         from: fromDate,
         to: toDate,
@@ -96,7 +109,13 @@ export default function AIReportSummary({
       if (!result || typeof result !== "object") {
         throw new Error("AI summary API returned an invalid response");
       }
-      const responseData = result as { error?: unknown; summary?: unknown; reportCount?: unknown };
+      const responseData = result as {
+        error?: unknown;
+        summary?: unknown;
+        reportCount?: unknown;
+        allDepartmentData?: unknown;
+        comparisonDateRange?: unknown;
+      };
       if (!response.ok) {
         throw new Error(typeof responseData.error === "string"
           ? responseData.error
@@ -105,9 +124,29 @@ export default function AIReportSummary({
       if (typeof responseData.summary !== "string" || typeof responseData.reportCount !== "number") {
         throw new Error("AI summary API returned an invalid summary");
       }
+      const allDepartmentResponse = isAllDepartmentReportData(responseData.allDepartmentData)
+        ? responseData.allDepartmentData
+        : null;
+      if (summaryType === "all-departments" && !allDepartmentResponse) {
+        throw new Error("AI summary API returned invalid all-department report data");
+      }
+      const compareRange = responseData.comparisonDateRange;
+      const validComparisonDateRange = !!compareRange &&
+        typeof compareRange === "object" &&
+        "from" in compareRange &&
+        "to" in compareRange &&
+        typeof compareRange.from === "string" &&
+        typeof compareRange.to === "string"
+        ? { from: compareRange.from, to: compareRange.to }
+        : null;
+      if (summaryType === "all-departments" && !validComparisonDateRange) {
+        throw new Error("AI summary API returned an invalid comparison period");
+      }
 
       setSummary(responseData.summary);
       setReportCount(responseData.reportCount);
+      setAllDepartmentData(summaryType === "all-departments" ? allDepartmentResponse : null);
+      setComparisonDateRange(summaryType === "all-departments" ? validComparisonDateRange : null);
       setIsEditing(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to generate the report summary";
@@ -115,6 +154,28 @@ export default function AIReportSummary({
       toast.error(message);
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const handleDownload = async (format: "docx" | "xlsx") => {
+    if (!allDepartmentData || !comparisonDateRange) return;
+    setIsDownloading(true);
+    try {
+      const { downloadAllDepartmentReport } = await import("@/lib/downloadAllDepartmentReport");
+      await downloadAllDepartmentReport({
+        format,
+        summary,
+        data: allDepartmentData,
+        dateRange: { from: fromDate, to: toDate },
+        comparisonDateRange,
+      });
+      toast.success(format === "docx" ? "Word report downloaded" : "Excel workbook downloaded");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to download the report";
+      setErrorMessage(message);
+      toast.error(message);
+    } finally {
+      setIsDownloading(false);
     }
   };
 
@@ -162,7 +223,9 @@ export default function AIReportSummary({
           <div>
             <CardTitle className="text-lg">AI Report Summary</CardTitle>
             <CardDescription className="mt-1">
-              Choose a weekly, monthly, or quarterly period independently of the dashboard filters, then generate a Claude summary from ENY Consulting reports.
+              {summaryType === "all-departments"
+                ? "Generate an evidence-based CEO report across every department for a weekly or monthly period, with comparison-period counts and downloadable Word/Excel files."
+                : "Choose a weekly, monthly, or quarterly period independently of the dashboard filters, then generate a Claude summary from ENY Consulting reports."}
             </CardDescription>
           </div>
         </div>
@@ -174,8 +237,11 @@ export default function AIReportSummary({
             <Select
               value={summaryType}
               onValueChange={(value) => {
-                if (value !== "individual" && value !== "department") return;
+                if (value !== "individual" && value !== "department" && value !== "all-departments") return;
                 setSummaryType(value);
+                if (value === "all-departments" && reportPeriod.includes("quarter")) {
+                  setReportPeriod("this-week");
+                }
                 clearSummary();
               }}
             >
@@ -185,31 +251,41 @@ export default function AIReportSummary({
               <SelectContent>
                 <SelectItem value="department">Entire department</SelectItem>
                 <SelectItem value="individual">Individual role</SelectItem>
+                <SelectItem value="all-departments">All departments (CEO report)</SelectItem>
               </SelectContent>
             </Select>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="summary-department">Department</Label>
-            <Select
-              value={departmentId}
-              onValueChange={(value) => {
-                setDepartmentId(value);
-                setStaffId("all");
-                clearSummary();
-              }}
-            >
-              <SelectTrigger id="summary-department">
-                <SelectValue placeholder="Choose a department" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Choose a department</SelectItem>
-                {departments.map((department) => (
-                  <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {summaryType === "all-departments" ? (
+            <div className="space-y-1.5">
+              <Label>Department scope</Label>
+              <div className="flex h-10 items-center rounded-md border bg-muted/40 px-3 text-sm">
+                All departments
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="summary-department">Department</Label>
+              <Select
+                value={departmentId}
+                onValueChange={(value) => {
+                  setDepartmentId(value);
+                  setStaffId("all");
+                  clearSummary();
+                }}
+              >
+                <SelectTrigger id="summary-department">
+                  <SelectValue placeholder="Choose a department" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Choose a department</SelectItem>
+                  {departments.map((department) => (
+                    <SelectItem key={department.id} value={department.id}>{department.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           {summaryType === "individual" ? (
             <div className="space-y-1.5">
@@ -266,6 +342,9 @@ export default function AIReportSummary({
 
         <p className="text-sm text-muted-foreground">
           Reports included: {formattedFrom} – {formattedTo}
+          {summaryType === "all-departments" && (
+            <> · Compared with the immediately preceding matching date range</>
+          )}
         </p>
 
         {errorMessage && (
@@ -284,6 +363,28 @@ export default function AIReportSummary({
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                {allDepartmentData && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleDownload("docx")}
+                      disabled={isDownloading}
+                    >
+                      <FileText className="mr-2 h-4 w-4" aria-hidden="true" />
+                      {isDownloading ? "Preparing..." : "Download Word"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleDownload("xlsx")}
+                      disabled={isDownloading}
+                    >
+                      <FileSpreadsheet className="mr-2 h-4 w-4" aria-hidden="true" />
+                      {isDownloading ? "Preparing..." : "Download Excel"}
+                    </Button>
+                  </>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
