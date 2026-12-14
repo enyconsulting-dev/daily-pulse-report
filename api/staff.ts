@@ -68,17 +68,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   }
 
-  if (req.method === "POST") {
-    const body = req.body && typeof req.body === "object" ? req.body : {};
-    if (
-      typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 160 ||
-      typeof body.email !== "string" && body.email !== null ||
-      typeof body.employee_code !== "string" && body.employee_code !== null ||
-      !isValidPassword(body.password) ||
-      !isUuidList(body.department_ids)
-    ) {
-      return res.status(400).json({ error: "Name, valid departments, and a password of at least 8 characters are required" });
-    }
+ if (req.method === "POST") {
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  if (
+    typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 160 ||
+    (typeof body.email !== "string" && body.email !== null && body.email !== undefined) ||
+    (typeof body.employee_code !== "string" && body.employee_code !== null && body.employee_code !== undefined) ||
+    typeof body.password !== "string" || body.password.length < 3 ||
+    !isUuidList(body.department_ids)
+  ) {
+    return res.status(400).json({ error: "Name, valid departments, and a password of at least 3 characters are required" });
+  }
+
 
     const { data: departments, error: departmentsError } = await supabase
       .from("departments").select("id").in("id", body.department_ids);
