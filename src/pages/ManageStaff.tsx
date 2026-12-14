@@ -256,7 +256,7 @@ export default function ManageStaff() {
         department_ids: editedDeptIds,
       };
       if (editedPassword && editedPassword !== "***") {
-        if (editedPassword.length < 8) throw new Error("New passwords must be at least 8 characters");
+        if (editedPassword.length < 4) throw new Error("New passwords must be at least 4 characters");
         payload.password = editedPassword;
       }
       const response = await fetch("/api/staff", {
