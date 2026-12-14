@@ -119,7 +119,7 @@ export default function ManageStaff() {
     }
     setAdding(true);
     try {
-      if (newPassword.length < 8) throw new Error("Set a password of at least 8 characters");
+      if (newPassword.length < 4) throw new Error("Set a password of at least 4 characters");
       const response = await fetch("/api/staff", {
         method: "POST",
         credentials: "include",
