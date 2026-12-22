@@ -91,3 +91,38 @@
     @apply bg-background text-foreground font-sans antialiased;
   }
 }
+
+@media print {
+  body.annual-report-exporting * {
+    visibility: hidden !important;
+  }
+
+  body.annual-report-exporting .annual-report-print,
+  body.annual-report-exporting .annual-report-print * {
+    visibility: visible !important;
+  }
+
+  body.annual-report-exporting .annual-report-print {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  body.annual-report-exporting .annual-report-intro,
+  body.annual-report-exporting .annual-report-controls {
+    display: none !important;
+  }
+
+  body.annual-report-exporting .annual-report-heading {
+    display: block !important;
+  }
+
+  body.annual-report-exporting .annual-report-print article {
+    max-width: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    color: #111827 !important;
+  }
+}
