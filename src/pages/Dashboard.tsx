@@ -30,6 +30,7 @@ import { CalendarIcon, Download, FileSpreadsheet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import AppLayout from "@/components/AppLayout";
 import AIReportSummary from "@/components/AIReportSummary";
+import AnnualReportGenerator from "@/components/AnnualReportGenerator";
 import {
   BarChart,
   Bar,
@@ -436,6 +437,8 @@ export default function Dashboard() {
           departments={departments ?? []}
           staff={allStaff ?? []}
         />
+
+        <AnnualReportGenerator staff={allStaff ?? []} />
 
         {/* Summary */}
         {reports && reports.length > 0 && (

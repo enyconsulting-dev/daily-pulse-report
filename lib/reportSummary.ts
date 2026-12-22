@@ -1,18 +1,16 @@
-export type ReportSummaryRequest = {
-  reportType: "individual" | "department" | "all-departments";
-  departmentId?: string;
-  staffId?: string;
-  from: string;
-  to: string;
-};
+export type ReportSummaryRequest =
+  | { reportType: "individual"; departmentId: string; staffId: string; from: string; to: string }
+  | { reportType: "annual-individual"; staffId: string; from: string; to: string }
+  | { reportType: "department"; departmentId: string; from: string; to: string }
+  | { reportType: "all-departments"; from: string; to: string };
 
 export type ReportSummaryValidation =
   | { success: true; data: ReportSummaryRequest }
   | { success: false; error: string };
 
 export function getReportVoiceInstruction(reportType: ReportSummaryRequest["reportType"]): string {
-  if (reportType === "individual") {
-    return "For an individual summary, write the report in first person as the selected staff member, using I, me, and my. Do not narrate the person's work in third person or refer to them by name in the narrative. Keep the scope and date-range heading factual, and do not invent personal opinions or feelings.";
+  if (reportType === "individual" || reportType === "annual-individual") {
+    return `For an individual ${reportType === "annual-individual" ? "annual " : ""}summary, write the report in first person as the selected staff member, using I, me, and my. Do not narrate the person's work in third person or refer to them by name in the narrative. Keep the scope and date-range heading factual, and do not invent personal opinions or feelings.`;
   }
   if (reportType === "all-departments") {
     return "Write as a senior manager presenting a concise but detailed cross-department report to ENO EKA, CEO of ENY Consulting. Address the CEO professionally, and distinguish verified report facts from cautious observations.";
@@ -38,8 +36,13 @@ export function validateReportSummaryRequest(body: unknown): ReportSummaryValida
   }
 
   const request = body as Record<string, unknown>;
-  if (request.reportType !== "individual" && request.reportType !== "department" && request.reportType !== "all-departments") {
-    return { success: false, error: "Choose an individual, department, or all-departments summary" };
+  if (
+    request.reportType !== "individual" &&
+    request.reportType !== "annual-individual" &&
+    request.reportType !== "department" &&
+    request.reportType !== "all-departments"
+  ) {
+    return { success: false, error: "Choose an individual, annual individual, department, or all-departments summary" };
   }
   if (typeof request.from !== "string" || !isValidDate(request.from)) {
     return { success: false, error: "A valid start date is required" };
@@ -69,6 +72,35 @@ export function validateReportSummaryRequest(body: unknown): ReportSummaryValida
       success: true,
       data: {
         reportType: "all-departments",
+        from: request.from,
+        to: request.to,
+      },
+    };
+  }
+
+  if (request.reportType === "annual-individual") {
+    if (request.departmentId !== undefined) {
+      return { success: false, error: "Annual individual summaries cannot be restricted to a department" };
+    }
+    if (typeof request.staffId !== "string" || !uuidPattern.test(request.staffId)) {
+      return { success: false, error: "A valid staff member is required for an annual individual summary" };
+    }
+    const fromDate = new Date(`${request.from}T00:00:00.000Z`);
+    const toDate = new Date(`${request.to}T00:00:00.000Z`);
+    if (
+      fromDate.getUTCMonth() !== 0 ||
+      fromDate.getUTCDate() !== 1 ||
+      toDate.getUTCMonth() !== 11 ||
+      toDate.getUTCDate() !== 31 ||
+      fromDate.getUTCFullYear() !== toDate.getUTCFullYear()
+    ) {
+      return { success: false, error: "Annual individual summaries must cover one full calendar year" };
+    }
+    return {
+      success: true,
+      data: {
+        reportType: "annual-individual",
+        staffId: request.staffId,
         from: request.from,
         to: request.to,
       },
